@@ -41,6 +41,9 @@ import com.swmansion.kmpmaps.core.toUIImage
 import com.swmansion.kmpmaps.googlemaps.GoogleMapsInitializer.ensureInitialized
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.launch
+import platform.CoreGraphics.CGPointMake
+import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.UIKit.UIEdgeInsetsMake
 
 /** iOS implementation of the Map composable using Google Maps. */
@@ -53,7 +56,7 @@ public actual fun Map(
     uiSettings: MapUISettings,
     clusterSettings: ClusterSettings,
     markers: List<Marker>,
-    @Suppress("UNUSED_PARAMETER") liveMarkers: List<LiveMarker>,
+    liveMarkers: List<LiveMarker>,
     circles: List<Circle>,
     polygons: List<Polygon>,
     polylines: List<Polyline>,
@@ -171,6 +174,18 @@ public actual fun Map(
         }
     }
 
+    val liveGmsMarkerMap = remember { mutableMapOf<GMSMarker, String>() }
+
+    LaunchedEffect(liveMarkers, mapView, mapDelegate) {
+        val view = mapView ?: return@LaunchedEffect
+        updateLiveGoogleMapsMarkers(
+            mapView = view,
+            mapDelegate = mapDelegate,
+            liveMarkers = liveMarkers,
+            liveGmsMarkerMap = liveGmsMarkerMap,
+        )
+    }
+
     LaunchedEffect(
         allMarkers,
         circles,
@@ -264,6 +279,27 @@ public actual fun Map(
     )
 
     Box(modifier = Modifier.alpha(0f)) {
+        liveMarkers.forEach { live ->
+            val markerId = "live_${live.id}"
+            if (live.contentId != null && mapDelegate?.getCachedImage(markerId) == null) {
+                val liveMarkerObj = remember(live.id) {
+                    Marker(coordinates = live.position.value, title = null, contentId = live.contentId, id = live.id)
+                }
+                key(live.id, live.contentId) {
+                    MarkerSnapshotter(
+                        content = {
+                            val content = customMarkerContent[live.contentId]
+                            if (content != null) content(liveMarkerObj) else DefaultPin(liveMarkerObj)
+                        },
+                        onSnapshotReady = { bitmap ->
+                            bitmap.toUIImage()?.let {
+                                mapDelegate?.onBitmapReady(markerId, it)
+                            }
+                        },
+                    )
+                }
+            }
+        }
         allMarkers.forEach { marker ->
             if (mapDelegate?.getCachedImage(marker.getId()) == null) {
                 key(marker.getId()) {

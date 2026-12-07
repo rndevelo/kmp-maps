@@ -7,6 +7,7 @@ import cocoapods.GoogleMaps.GMSMapView
 import cocoapods.GoogleMaps.GMSMutablePath
 import cocoapods.GoogleMaps.GMSPolygon
 import cocoapods.GoogleMaps.GMSPolyline
+import cocoapods.GoogleMaps.GMSMarker
 import cocoapods.GoogleMaps.kGMSTypeHybrid
 import cocoapods.GoogleMaps.kGMSTypeNormal
 import cocoapods.GoogleMaps.kGMSTypeSatellite
@@ -16,7 +17,6 @@ import cocoapods.Google_Maps_iOS_Utils.GMSCameraUpdate
 import cocoapods.Google_Maps_iOS_Utils.GMSCoordinateBounds
 import cocoapods.Google_Maps_iOS_Utils.GMSMapStyle
 import cocoapods.Google_Maps_iOS_Utils.GMSMapView as UtilsGMSMapView
-import cocoapods.Google_Maps_iOS_Utils.GMSMarker
 import cocoapods.Google_Maps_iOS_Utils.GMUClusterManager
 import cocoapods.Google_Maps_iOS_Utils.GMUDefaultClusterIconGenerator
 import cocoapods.Google_Maps_iOS_Utils.GMUDefaultClusterRenderer
@@ -27,6 +27,7 @@ import com.swmansion.kmpmaps.core.CameraPosition
 import com.swmansion.kmpmaps.core.Circle
 import com.swmansion.kmpmaps.core.Coordinates
 import com.swmansion.kmpmaps.core.GoogleMapsMapStyleOptions
+import com.swmansion.kmpmaps.core.LiveMarker
 import com.swmansion.kmpmaps.core.MapBounds
 import com.swmansion.kmpmaps.core.MapType
 import com.swmansion.kmpmaps.core.MapUISettings
@@ -92,6 +93,49 @@ internal fun updateGoogleMapsMarkers(
         gmsMarker.setTitle(marker.title)
         gmsMarker.setMap(mapView)
         markerMapping[gmsMarker] = marker
+    }
+}
+
+/**
+ * Updates Google Maps live markers by creating or repositioning GMSMarkers without removing them.
+ */
+@OptIn(ExperimentalForeignApi::class)
+internal fun updateLiveGoogleMapsMarkers(
+    mapView: UtilsGMSMapView,
+    mapDelegate: MapDelegate?,
+    liveMarkers: List<LiveMarker>,
+    liveGmsMarkerMap: MutableMap<GMSMarker, String>,
+) {
+    val activeLiveIds = liveMarkers.map { it.id }.toSet()
+    val entriesToRemove = liveGmsMarkerMap.entries.filter { it.value !in activeLiveIds }.toList()
+    entriesToRemove.forEach { entry ->
+        entry.key.map = null
+        liveGmsMarkerMap.remove(entry.key)
+    }
+
+    liveMarkers.forEach { live ->
+        val markerId = "live_${live.id}"
+        val coords = live.position.value
+        val existingMarker = liveGmsMarkerMap.entries.find { it.value == live.id }?.key
+
+        val gmsMarker = existingMarker ?: run {
+            val newMarker = GMSMarker()
+            newMarker.setGroundAnchor(CGPointMake(0.5, 0.5))
+            newMarker.map = mapView as cocoapods.GoogleMaps.GMSMapView
+            liveGmsMarkerMap[newMarker] = live.id
+            newMarker
+        }
+
+        gmsMarker.position = CLLocationCoordinate2DMake(coords.latitude, coords.longitude)
+        gmsMarker.rotation = live.rotation.value.toDouble()
+
+        if (live.contentId != null) {
+            val cached = mapDelegate?.getCachedImage(markerId)
+            if (cached != null) {
+                gmsMarker.icon = cached
+                gmsMarker.tracksViewChanges = false
+            }
+        }
     }
 }
 

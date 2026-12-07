@@ -15,12 +15,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
+import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.Foundation.NSSelectorFromString
 import platform.MapKit.MKAnnotationProtocol
 import platform.MapKit.MKCircle
 import platform.MapKit.MKMapView
 import platform.MapKit.MKOverlayProtocol
 import platform.MapKit.MKPointAnnotation
+import platform.MapKit.MKPointOfInterestFilter
 import platform.MapKit.MKPolygon
 import platform.MapKit.MKPolyline
 import platform.UIKit.UIEdgeInsetsMake
@@ -37,7 +41,7 @@ public actual fun Map(
     uiSettings: MapUISettings,
     clusterSettings: ClusterSettings,
     markers: List<Marker>,
-    @Suppress("UNUSED_PARAMETER") liveMarkers: List<LiveMarker>,
+    liveMarkers: List<LiveMarker>,
     circles: List<Circle>,
     polygons: List<Polygon>,
     polylines: List<Polyline>,
@@ -161,6 +165,41 @@ public actual fun Map(
             )
         renderedGeoJsonLayers = result.first
         geoJsonExtractedMarkers = result.second
+    }
+
+    val liveAnnotationMap = remember { mutableMapOf<String, MKPointAnnotation>() }
+
+    LaunchedEffect(liveMarkers, mapView) {
+        val view = mapView ?: return@LaunchedEffect
+
+        liveMarkers.forEach { live ->
+            val annotation = liveAnnotationMap.getOrPut(live.id) {
+                MKPointAnnotation().also { ann ->
+                    ann.setCoordinate(
+                        CLLocationCoordinate2DMake(
+                            live.position.value.latitude,
+                            live.position.value.longitude,
+                        )
+                    )
+                    ann.setTitle(live.id)
+                    view.addAnnotation(ann)
+                }
+            }
+
+            launch {
+                snapshotFlow { live.position.value }.collect { coords ->
+                    annotation.setCoordinate(
+                        CLLocationCoordinate2DMake(coords.latitude, coords.longitude)
+                    )
+                }
+            }
+        }
+
+        val activeLiveIds = liveMarkers.map { it.id }.toSet()
+        val toRemove = liveAnnotationMap.keys.filter { it !in activeLiveIds }
+        toRemove.forEach { id ->
+            liveAnnotationMap.remove(id)?.let { view.removeAnnotation(it) }
+        }
     }
 
     LaunchedEffect(allMarkers, circles, polygons, polylines, mapDelegate) {
