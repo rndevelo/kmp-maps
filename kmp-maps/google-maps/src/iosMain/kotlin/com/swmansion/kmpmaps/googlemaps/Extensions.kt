@@ -486,6 +486,7 @@ internal fun initializeClustering(
     val iconGenerator = GMUDefaultClusterIconGenerator()
     val algorithm = GMUNonHierarchicalDistanceBasedAlgorithm()
     val renderer = GMUDefaultClusterRenderer(mapView, iconGenerator)
+    renderer.animatesClusters = true
     val manager = GMUClusterManager(mapView, algorithm, renderer)
 
     manager.setDelegate(clusteringDelegate, mapDelegate)
