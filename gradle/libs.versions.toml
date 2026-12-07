@@ -4,7 +4,7 @@ agp = "8.12.0"
 android-compileSdk = "36"
 android-minSdk = "24"
 android-targetSdk = "36"
-androidXActivity = "1.11.0"
+androidXActivity = "1.13.0"
 androidXLifecycle = "2.11.0"
 buildkonfig = "0.17.1"
 compose = "1.12.0"
@@ -18,7 +18,7 @@ kotlin = "2.4.10"
 kotlinXCoroutines = "1.11.0"
 kotlinXSerializationJson = "1.11.0"
 mavenPublish = "0.34.0"
-playServicesMaps = "19.2.0"
+playServicesMaps = "20.1.0"
 
 [libraries]
 androidX-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidXActivity" }
