@@ -7,7 +7,7 @@ jobs:
   publish:
     # Publishing needs iOS Kotlin/Native artifacts, so it must run on macOS. The fork has no
     # self-hosted runner registered; GitHub-hosted macOS keeps releases executable from the tag.
-    runs-on: macos-13
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
       - name: Publish
