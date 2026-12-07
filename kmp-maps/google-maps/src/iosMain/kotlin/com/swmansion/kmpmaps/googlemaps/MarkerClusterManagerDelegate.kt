@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import cocoapods.GoogleMaps.GMSCameraUpdate
 import cocoapods.GoogleMaps.GMSMapView
 import cocoapods.GoogleMaps.animateWithCameraUpdate
+import cocoapods.Google_Maps_iOS_Utils.GMSCoordinateBounds
+import platform.CoreLocation.CLLocationCoordinate2DMake
 import cocoapods.Google_Maps_iOS_Utils.GMSMapView as UtilsGMSMapView
 import cocoapods.Google_Maps_iOS_Utils.GMSMarker
 import cocoapods.Google_Maps_iOS_Utils.GMUClusterItemProtocol
@@ -94,7 +96,7 @@ internal class MarkerClusterManagerDelegate(
         didTapCluster: GMUClusterProtocol,
     ): Boolean {
         val itemsList = didTapCluster.items
-        val items = itemsList.mapNotNull { item -> (item as? MarkerClusterItem)?.marker }
+        val items: List<Marker> = itemsList.mapNotNull { item -> (item as? MarkerClusterItem)?.marker }
         val count = didTapCluster.count.toInt()
 
         val kmpCluster =
@@ -111,9 +113,31 @@ internal class MarkerClusterManagerDelegate(
         val consumed = clusterSettings.onClusterClick?.invoke(kmpCluster) ?: false
 
         if (!consumed) {
-            val newZoom = mapView.camera().zoom() + 1
-            val update = GMSCameraUpdate.setTarget(didTapCluster.position, newZoom)
-            (mapView as GMSMapView).animateWithCameraUpdate(update)
+            val firstCoord = items.firstOrNull()?.coordinates
+            if (firstCoord != null) {
+                var minLat = firstCoord.latitude
+                var maxLat = firstCoord.latitude
+                var minLng = firstCoord.longitude
+                var maxLng = firstCoord.longitude
+                items.forEach { item ->
+                    val lat = item.coordinates.latitude
+                    val lng = item.coordinates.longitude
+                    if (lat < minLat) minLat = lat
+                    if (lat > maxLat) maxLat = lat
+                    if (lng < minLng) minLng = lng
+                    if (lng > maxLng) maxLng = lng
+                }
+                val bounds = GMSCoordinateBounds(
+                    CLLocationCoordinate2DMake(minLat, minLng),
+                    CLLocationCoordinate2DMake(maxLat, maxLng),
+                )
+                val update = GMSCameraUpdate.fitBounds(bounds, withPadding = 50.0)
+                (mapView as GMSMapView).animateWithCameraUpdate(update)
+            } else {
+                val newZoom = mapView.camera().zoom() + 1
+                val update = GMSCameraUpdate.setTarget(didTapCluster.position, newZoom)
+                (mapView as GMSMapView).animateWithCameraUpdate(update)
+            }
         }
         return true
     }
