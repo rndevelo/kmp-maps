@@ -1,6 +1,10 @@
 package com.swmansion.kmpmaps.core
 
 import android.Manifest
+import android.content.MutableContextWrapper
+import android.os.Handler
+import android.os.Looper
+import com.google.android.gms.maps.MapView
 import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -146,7 +150,31 @@ public actual fun Map(
                 .collect { pos -> pos?.let { cameraPositionState.move(it.toCameraUpdate()) } }
         }
 
+        // Every MapView gets its Activity through a wrapper that is pointed at the application once the
+        // map leaves composition. Google's SDK can leave a frame callback queued in the Choreographer
+        // after MapView.onDestroy (measured in Paparcar on 15-12-2026, play-services-maps 20.1.0,
+        // maps-compose 6.12.2: Choreographer → m140.dlt → … → FrameLayout(child of MapView).mContext
+        // = the Activity). A hidden app gets no frames, so that callback never runs and pins the dead
+        // map — and through its context the whole Activity and its UI — until the app is shown again.
+        // With the wrapper re-based, the stuck callback can only pin the dead map, never the screen.
+        // Re-based after a main-thread post, so MapView.onDestroy (maps-compose's AndroidView
+        // onRelease) still runs against the live Activity. While the map lives nothing changes: the
+        // wrapper delegates everything to the Activity (startActivity, theme, window).
+        val mapContexts = remember { mutableListOf<MutableContextWrapper>() }
+        DisposableEffect(Unit) {
+            onDispose {
+                val released = mapContexts.toList()
+                mapContexts.clear()
+                Handler(Looper.getMainLooper()).post {
+                    released.forEach { it.setBaseContext(it.applicationContext) }
+                }
+            }
+        }
+
         GoogleMap(
+            mapViewFactory = { context, options ->
+                MapView(MutableContextWrapper(context).also { mapContexts += it }, options)
+            },
             mapColorScheme = properties.mapTheme.toGoogleMapsTheme(),
             modifier = modifier.fillMaxSize(),
             cameraPositionState = cameraPositionState,
