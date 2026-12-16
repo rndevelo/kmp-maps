@@ -106,6 +106,11 @@ import androidx.compose.ui.Modifier
  * @param geoJsonLayers List of GeoJSON layers to display on the map
  * @param customMarkerContent Map of content IDs to Composable functions for custom marker content
  * @param webCustomMarkerContent Map of content IDs to a function returning an HTML string
+ * @param onMapTouch Called with `true` when the first finger lands on the map and with `false`
+ *   when the last one lifts. It only observes: it never consumes the touch, so the map's own pan,
+ *   pinch and fling are unaffected. Use it to step a programmatic camera aside while the user
+ *   drives the map. On iOS the native map receives touches directly (Compose never sees them), so
+ *   this is the only way a caller can know a finger is down there. Not reported on JVM.
  */
 @Composable
 public expect fun Map(
@@ -132,4 +137,5 @@ public expect fun Map(
     geoJsonLayers: List<GeoJsonLayer> = emptyList(),
     customMarkerContent: Map<String, @Composable (Marker) -> Unit> = emptyMap(),
     webCustomMarkerContent: Map<String, (Marker) -> String> = emptyMap(),
+    onMapTouch: ((Boolean) -> Unit)? = null,
 )

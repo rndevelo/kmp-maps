@@ -42,6 +42,7 @@ public actual fun Map(
     geoJsonLayers: List<GeoJsonLayer>,
     customMarkerContent: Map<String, @Composable (Marker) -> Unit>,
     webCustomMarkerContent: Map<String, (Marker) -> String>,
+    @Suppress("UNUSED_PARAMETER") onMapTouch: ((Boolean) -> Unit)?,
 ) {
     var htmlContent by remember { mutableStateOf<String?>(null) }
 

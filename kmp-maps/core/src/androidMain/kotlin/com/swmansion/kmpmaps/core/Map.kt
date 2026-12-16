@@ -19,6 +19,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -118,6 +120,7 @@ public actual fun Map(
     geoJsonLayers: List<GeoJsonLayer>,
     customMarkerContent: Map<String, @Composable (Marker) -> Unit>,
     webCustomMarkerContent: Map<String, (Marker) -> String>,
+    onMapTouch: ((Boolean) -> Unit)?,
 ) {
     var mapLoaded by remember { mutableStateOf(false) }
     val locationPermissionState = rememberPermissionState(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -128,7 +131,29 @@ public actual fun Map(
         }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    // Observe-only press tracking (Initial pass, never consumed): the map keeps every gesture, the
+    // caller only learns whether a finger is down. Reported on change, not on every move.
+    val currentOnMapTouch by rememberUpdatedState(onMapTouch)
+    val touchModifier =
+        if (onMapTouch == null) {
+            Modifier
+        } else {
+            Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var touching = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.any { it.pressed }
+                        if (pressed != touching) {
+                            touching = pressed
+                            currentOnMapTouch?.invoke(pressed)
+                        }
+                    }
+                }
+            }
+        }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().then(touchModifier)) {
         val density = LocalDensity.current
         val viewportWidthPx = with(density) { maxWidth.roundToPx() }
         val viewportHeightPx = with(density) { maxHeight.roundToPx() }

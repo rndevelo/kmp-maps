@@ -9,9 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -21,7 +23,6 @@ import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.Foundation.NSSelectorFromString
 import platform.MapKit.MKAnnotationProtocol
 import platform.MapKit.MKCircle
-import platform.MapKit.MKMapView
 import platform.MapKit.MKOverlayProtocol
 import platform.MapKit.MKPointAnnotation
 import platform.MapKit.MKPointOfInterestFilter
@@ -58,8 +59,9 @@ public actual fun Map(
     geoJsonLayers: List<GeoJsonLayer>,
     customMarkerContent: Map<String, @Composable (Marker) -> Unit>,
     webCustomMarkerContent: Map<String, (Marker) -> String>,
+    onMapTouch: ((Boolean) -> Unit)?,
 ) {
-    var mapView by remember { mutableStateOf<MKMapView?>(null) }
+    var mapView by remember { mutableStateOf<KmpMKMapView?>(null) }
     var mapDelegate by remember { mutableStateOf<MapDelegate?>(null) }
 
     val locationPermissionHandler = remember { LocationPermissionHandler() }
@@ -89,6 +91,16 @@ public actual fun Map(
     }
 
     val lastCameraPosition = remember { mutableStateOf(cameraPosition) }
+
+    // A finger on the map owns the camera. Read on the main thread by the camera effect below.
+    val userTouching = remember { mutableStateOf(false) }
+    val currentOnMapTouch by rememberUpdatedState(onMapTouch)
+    val touchObserver = remember {
+        MapTouchObserver { down ->
+            userTouching.value = down
+            currentOnMapTouch?.invoke(down)
+        }
+    }
 
     val isDarkModeEnabled =
         if (properties.mapTheme == MapTheme.SYSTEM) {
@@ -146,8 +158,10 @@ public actual fun Map(
         val newPos = cameraPosition ?: return@LaunchedEffect
 
         if (newPos != lastCameraPosition.value) {
-            view.setRegion(newPos.toMKCoordinateRegion(), animated = false)
             lastCameraPosition.value = newPos
+            // Consumed even when skipped: while a finger is down the native gesture owns the
+            // camera, and replaying this position on release would snap the map back to it.
+            if (!userTouching.value) view.applyCamera(newPos)
         }
     }
 
@@ -217,11 +231,9 @@ public actual fun Map(
 
     UIKitView(
         factory = {
-            val mkMapView = MKMapView()
+            val mkMapView = KmpMKMapView()
 
-            cameraPosition?.let { pos ->
-                mkMapView.setRegion(pos.toMKCoordinateRegion(), animated = false)
-            }
+            cameraPosition?.let { pos -> mkMapView.applyCamera(pos) }
 
             val delegate =
                 MapDelegate(
@@ -262,13 +274,22 @@ public actual fun Map(
             )
             mkMapView.addGestureRecognizer(longPressGestureRecognizer)
 
+            touchObserver.install(mkMapView)
+
             mapView = mkMapView
             mkMapView
         },
         modifier = modifier.fillMaxSize(),
         update = { _ -> },
+        // Non-cooperative: touches go straight to MapKit. The cooperative default holds every touch
+        // for 150 ms while Compose decides whether to take it, which made each pan start late and
+        // could hand a pinch to a Compose ancestor instead of the map. A full-screen map is never
+        // inside a Compose scroller, so there is nothing for Compose to decide.
         properties =
-            UIKitInteropProperties(isInteractive = true, isNativeAccessibilityEnabled = true),
+            UIKitInteropProperties(
+                interactionMode = UIKitInteropInteractionMode.NonCooperative,
+                isNativeAccessibilityEnabled = true,
+            ),
     )
     Box(modifier = Modifier.alpha(0f)) {
         allMarkers.forEach { marker ->

@@ -182,8 +182,10 @@ internal class MapDelegate(
      * @param regionDidChangeAnimated Whether the change was animated
      */
     override fun mapView(mapView: MKMapView, regionDidChangeAnimated: Boolean) {
-        val region = mapView.region
-        val cameraPosition = region.toCameraPosition()
+        // Exact Web Mercator zoom (see [KmpMKMapView]): what the caller sends back must land
+        // where it was read, or every echo widens the map.
+        val cameraPosition =
+            (mapView as? KmpMKMapView)?.currentCamera() ?: mapView.region.toCameraPosition()
         onCameraMove?.invoke(cameraPosition)
     }
 
