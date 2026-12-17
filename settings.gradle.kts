@@ -37,4 +37,4 @@ dependencyResolutionManagement {
     }
 }
 
-include("kmp-maps:core", "kmp-maps:google-maps", ":sample")
+include("kmp-maps:core", "kmp-maps:google-maps", "kmp-maps:car", ":sample")

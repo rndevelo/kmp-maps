@@ -6,9 +6,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toColorInt
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.PermissionState
-import com.google.accompanist.permissions.isGranted
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.model.CameraPosition as GoogleCameraPosition
@@ -141,11 +138,10 @@ internal fun MapTheme.toGoogleMapsTheme() =
  *
  * @return GoogleMapProperties with map configuration
  */
-@OptIn(ExperimentalPermissionsApi::class)
-internal fun MapProperties.toGoogleMapsProperties(locationPermissionState: PermissionState) =
+internal fun MapProperties.toGoogleMapsProperties(isLocationGranted: Boolean) =
     GoogleMapProperties(
         mapType = mapType.toGoogleMapsMapType(),
-        isMyLocationEnabled = isMyLocationEnabled && locationPermissionState.status.isGranted,
+        isMyLocationEnabled = isMyLocationEnabled && isLocationGranted,
         isTrafficEnabled = isTrafficEnabled,
         isBuildingEnabled = isBuildingEnabled,
         isIndoorEnabled = androidMapProperties.isIndoorEnabled,

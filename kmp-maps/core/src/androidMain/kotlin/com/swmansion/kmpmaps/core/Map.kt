@@ -1,6 +1,5 @@
 package com.swmansion.kmpmaps.core
 
-import android.Manifest
 import android.content.MutableContextWrapper
 import android.os.Handler
 import android.os.Looper
@@ -27,9 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapEffect
@@ -94,7 +90,7 @@ private fun LiveMarkerNode(
 }
 
 /** Android implementation of the Map composable using Google Maps. */
-@OptIn(ExperimentalPermissionsApi::class, MapsComposeExperimentalApi::class)
+@OptIn(MapsComposeExperimentalApi::class)
 @Composable
 public actual fun Map(
     modifier: Modifier,
@@ -123,13 +119,7 @@ public actual fun Map(
     onMapTouch: ((Boolean) -> Unit)?,
 ) {
     var mapLoaded by remember { mutableStateOf(false) }
-    val locationPermissionState = rememberPermissionState(Manifest.permission.ACCESS_FINE_LOCATION)
-
-    LaunchedEffect(properties.isMyLocationEnabled) {
-        if (properties.isMyLocationEnabled && !locationPermissionState.status.isGranted) {
-            locationPermissionState.launchPermissionRequest()
-        }
-    }
+    val isLocationGranted = rememberLocationGranted(requestIfMissing = properties.isMyLocationEnabled)
 
     // Observe-only press tracking (Initial pass, never consumed): the map keeps every gesture, the
     // caller only learns whether a finger is down. Reported on change, not on every move.
@@ -203,7 +193,7 @@ public actual fun Map(
             mapColorScheme = properties.mapTheme.toGoogleMapsTheme(),
             modifier = modifier.fillMaxSize(),
             cameraPositionState = cameraPositionState,
-            properties = properties.toGoogleMapsProperties(locationPermissionState),
+            properties = properties.toGoogleMapsProperties(isLocationGranted),
             uiSettings = uiSettings.toGoogleMapsUiSettings(),
             onMapClick =
                 onMapClick?.let { callback ->
