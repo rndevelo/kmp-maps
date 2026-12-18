@@ -261,21 +261,21 @@ internal fun GoogleMap.renderGeoJsonLayer(
 
     if (clusterSettings.enabled) {
         for (feature in layer.features) {
-            if (feature.geometry is GeoJsonPoint) {
-                val point = feature.geometry as GeoJsonPoint
+            if (feature.getGeometry() is GeoJsonPoint) {
+                val point = feature.getGeometry() as GeoJsonPoint
                 val marker = point.toMarker(feature)
 
                 extractedMarkers.add(marker)
 
                 val hiddenStyle = GeoJsonPointStyle()
-                hiddenStyle.isVisible = false
+                hiddenStyle.setVisible(false)
                 feature.pointStyle = hiddenStyle
             }
         }
     } else {
         layer.setOnFeatureClickListener { feature ->
-            if (feature.geometry is GeoJsonPoint) {
-                val point = feature.geometry as GeoJsonPoint
+            if (feature.getGeometry() is GeoJsonPoint) {
+                val point = feature.getGeometry() as GeoJsonPoint
                 val marker = point.toMarker(feature as GeoJsonFeature)
                 onMarkerClick?.invoke(marker)
             }
@@ -295,7 +295,7 @@ private fun GeoJsonPoint.toMarker(feature: GeoJsonFeature): Marker {
     val zIndex = feature.getProperty("zIndex")?.toFloatOrNull()
 
     return Marker(
-        coordinates = Coordinates(coordinates.latitude, coordinates.longitude),
+        coordinates = Coordinates(getCoordinates().latitude, getCoordinates().longitude),
         title = title,
         androidMarkerOptions =
             AndroidMarkerOptions(
@@ -323,38 +323,39 @@ private fun GeoJsonFeature.parseGeoJsonAnchor(): GoogleMapsAnchor? {
 }
 
 private fun GoogleGeoJsonLayer.applyStylesFrom(geo: GeoJsonLayer) {
-    defaultLineStringStyle.pattern = geo.lineStringStyle?.pattern?.toGooglePattern()
-    defaultLineStringStyle.isClickable = geo.isClickable == true
-    defaultLineStringStyle.color =
+    getDefaultLineStringStyle().setPattern(geo.lineStringStyle?.pattern?.toGooglePattern())
+    getDefaultLineStringStyle().setClickable(geo.isClickable == true)
+    getDefaultLineStringStyle().color =
         geo.lineStringStyle?.lineColor?.toArgb() ?: DEFAULT_STROKE_COLOR.toColorInt()
-    defaultLineStringStyle.width = geo.lineStringStyle?.lineWidth ?: DEFAULT_STROKE_WIDTH
-    defaultLineStringStyle.zIndex = geo.zIndex
-    defaultLineStringStyle.isVisible = geo.visible != false
-    defaultLineStringStyle.isGeodesic = geo.isGeodesic == true
+    getDefaultLineStringStyle().setWidth(geo.lineStringStyle?.lineWidth ?: DEFAULT_STROKE_WIDTH)
+    getDefaultLineStringStyle().setZIndex(geo.zIndex)
+    getDefaultLineStringStyle().setVisible(geo.visible != false)
+    getDefaultLineStringStyle().setGeodesic(geo.isGeodesic == true)
 
-    defaultPolygonStyle.fillColor =
+    getDefaultPolygonStyle().fillColor =
         geo.polygonStyle?.fillColor?.toArgb() ?: DEFAULT_FILL_COLOR.toColorInt()
-    defaultPolygonStyle.strokeColor =
+    getDefaultPolygonStyle().setStrokeColor(
         geo.polygonStyle?.strokeColor?.toArgb() ?: DEFAULT_STROKE_COLOR.toColorInt()
-    defaultPolygonStyle.strokeWidth = geo.polygonStyle?.strokeWidth ?: DEFAULT_STROKE_WIDTH
-    defaultPolygonStyle.zIndex = geo.zIndex
-    defaultPolygonStyle.isGeodesic = geo.isGeodesic == true
-    defaultPolygonStyle.isClickable = geo.isClickable == true
-    defaultPolygonStyle.isVisible = geo.visible != false
+    )
+    getDefaultPolygonStyle().setStrokeWidth(geo.polygonStyle?.strokeWidth ?: DEFAULT_STROKE_WIDTH)
+    getDefaultPolygonStyle().setZIndex(geo.zIndex)
+    getDefaultPolygonStyle().setGeodesic(geo.isGeodesic == true)
+    getDefaultPolygonStyle().setClickable(geo.isClickable == true)
+    getDefaultPolygonStyle().setVisible(geo.visible != false)
 
-    defaultPointStyle.alpha = geo.pointStyle?.alpha ?: 1f
-    defaultPointStyle.isDraggable = geo.pointStyle?.isDraggable ?: true
-    defaultPointStyle.isFlat = geo.pointStyle?.isFlat ?: false
-    defaultPointStyle.rotation = geo.pointStyle?.rotation ?: 0f
-    defaultPointStyle.title = geo.pointStyle?.pointTitle
-    defaultPointStyle.snippet = geo.pointStyle?.snippet
-    defaultPointStyle.isVisible = geo.visible != false
-    defaultPointStyle.zIndex = geo.zIndex
-    defaultPointStyle.setInfoWindowAnchor(
+    getDefaultPointStyle().setAlpha(geo.pointStyle?.alpha ?: 1f)
+    getDefaultPointStyle().setDraggable(geo.pointStyle?.isDraggable ?: true)
+    getDefaultPointStyle().setFlat(geo.pointStyle?.isFlat ?: false)
+    getDefaultPointStyle().setRotation(geo.pointStyle?.rotation ?: 0f)
+    getDefaultPointStyle().setTitle(geo.pointStyle?.pointTitle)
+    getDefaultPointStyle().setSnippet(geo.pointStyle?.snippet)
+    getDefaultPointStyle().setVisible(geo.visible != false)
+    getDefaultPointStyle().setZIndex(geo.zIndex)
+    getDefaultPointStyle().setInfoWindowAnchor(
         geo.pointStyle?.infoWindowAnchorU ?: 0.5f,
         geo.pointStyle?.infoWindowAnchorV ?: 0.5f,
     )
-    defaultPointStyle.setAnchor(geo.pointStyle?.anchorU ?: 0.5f, geo.pointStyle?.anchorV ?: 0.5f)
+    getDefaultPointStyle().setAnchor(geo.pointStyle?.anchorU ?: 0.5f, geo.pointStyle?.anchorV ?: 0.5f)
 
     features.forEach { feature ->
         val jsonStroke = feature.getProperty("stroke")
@@ -363,7 +364,7 @@ private fun GoogleGeoJsonLayer.applyStylesFrom(geo: GeoJsonLayer) {
         val jsonWidth = feature.getProperty("stroke-width")?.toFloatOrNull()
         val width = jsonWidth ?: DEFAULT_STROKE_WIDTH
 
-        when (feature.geometry) {
+        when (feature.getGeometry()) {
             is GeoJsonLineString,
             is GeoJsonMultiLineString -> {
                 val strokeColor =
@@ -371,15 +372,15 @@ private fun GoogleGeoJsonLayer.applyStylesFrom(geo: GeoJsonLayer) {
                         ?: geo.lineStringStyle?.lineColor?.toArgb()
                         ?: DEFAULT_STROKE_COLOR.toColorInt()
 
-                feature.setLineStringStyle(
+                feature.lineStringStyle = (
                     GeoJsonLineStringStyle().apply {
                         color = strokeColor
-                        this.width = width
-                        isClickable = geo.isClickable == true
-                        isVisible = geo.visible != false
-                        zIndex = geo.zIndex
-                        isGeodesic = geo.isGeodesic == true
-                        pattern = geo.lineStringStyle?.pattern?.toGooglePattern()
+                        setWidth(width)
+                        setClickable(geo.isClickable == true)
+                        setVisible(geo.visible != false)
+                        setZIndex(geo.zIndex)
+                        setGeodesic(geo.isGeodesic == true)
+                        setPattern(geo.lineStringStyle?.pattern?.toGooglePattern())
                     }
                 )
             }
@@ -396,15 +397,15 @@ private fun GoogleGeoJsonLayer.applyStylesFrom(geo: GeoJsonLayer) {
                         if (opacity != null) applyAlpha(c, opacity) else c
                     } ?: geo.polygonStyle?.fillColor?.toArgb() ?: DEFAULT_FILL_COLOR.toColorInt()
 
-                feature.setPolygonStyle(
+                feature.polygonStyle = (
                     GeoJsonPolygonStyle().apply {
-                        this.strokeColor = strokeColor
-                        this.strokeWidth = strokeWidth
+                        setStrokeColor(strokeColor)
+                        setStrokeWidth(width)
                         this.fillColor = fillColor
-                        isClickable = geo.isClickable == true
-                        isVisible = geo.visible != false
-                        zIndex = geo.zIndex
-                        isGeodesic = geo.isGeodesic == true
+                        setClickable(geo.isClickable == true)
+                        setVisible(geo.visible != false)
+                        setZIndex(geo.zIndex)
+                        setGeodesic(geo.isGeodesic == true)
                     }
                 )
             }
@@ -418,16 +419,16 @@ private fun GoogleGeoJsonLayer.applyStylesFrom(geo: GeoJsonLayer) {
                         ?: feature.getProperty("description")
                         ?: geo.pointStyle?.snippet
 
-                feature.setPointStyle(
+                feature.pointStyle = (
                     GeoJsonPointStyle().apply {
-                        alpha = geo.pointStyle?.alpha ?: 1f
-                        isDraggable = geo.pointStyle?.isDraggable ?: true
-                        isFlat = geo.pointStyle?.isFlat ?: false
-                        rotation = geo.pointStyle?.rotation ?: 0f
-                        title = titleFromJson
-                        snippet = snippetFromJson
-                        isVisible = geo.visible != false
-                        zIndex = geo.zIndex
+                        setAlpha(geo.pointStyle?.alpha ?: 1f)
+                        setDraggable(geo.pointStyle?.isDraggable ?: true)
+                        setFlat(geo.pointStyle?.isFlat ?: false)
+                        setRotation(geo.pointStyle?.rotation ?: 0f)
+                        setTitle(titleFromJson)
+                        setSnippet(snippetFromJson)
+                        setVisible(geo.visible != false)
+                        setZIndex(geo.zIndex)
                         setInfoWindowAnchor(
                             geo.pointStyle?.infoWindowAnchorU ?: 0.5f,
                             geo.pointStyle?.infoWindowAnchorV ?: 0.5f,

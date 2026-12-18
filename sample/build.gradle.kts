@@ -138,10 +138,7 @@ buildkonfig {
 
 tasks.named("compileKotlinMetadata") { dependsOn("generateBuildKonfig") }
 
-// Compose Multiplatform 1.12 ships androidx.compose 1.12, whose AAR metadata demands AGP >= 9.1 and
-// compileSdk 37; this repository is still on AGP 8.12 / compileSdk 36. Only an APPLICATION runs the
-// check, so the published libraries are unaffected and only this sample stopped building. Until
-// the fork moves to AGP 9 (its own task: it changes the KMP Android plugin), the sample skips it.
-tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach {
-    enabled = false
-}
+
+// The generated `Res` package comes from the ROOT project's name, renamed to `kmp-maps-fork` so a
+// composite build with Paparcar does not clash; pinned to the name the sources have always used.
+compose.resources { packageOfResClass = "kmp_maps.sample.generated.resources" }

@@ -1,6 +1,9 @@
 @file:Suppress("UnstableApiUsage")
 
-rootProject.name = "kmp-maps"
+// Not "kmp-maps": that is also the name of the `:kmp-maps` folder project holding core/car/google-maps,
+// and when this build is included by an app with type-safe project accessors (Paparcar), both
+// generate `getKmpMaps()` and the build fails. Nothing reads this name; artifacts are named per module.
+rootProject.name = "kmp-maps-fork"
 
 pluginManagement {
     repositories {

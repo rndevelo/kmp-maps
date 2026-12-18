@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.util.DisplayMetrics
+import kotlin.math.roundToInt
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
@@ -78,6 +79,30 @@ public class CarMapSurface(
         state.isDarkMode = carContext.isDarkMode
     }
 
+    /**
+     * The density the virtual display is created with: the PHONE's, not the car's.
+     *
+     * Google Maps takes its drawing scale from the system's density whatever display it is on —
+     * measured on Android Auto (17-12-2026, Poco 3.25 → car 1.0): with the display at the car's
+     * density the tiles and labels came out at 3.25 while the view, the camera maths and the marker
+     * bitmaps lived at 1.0, so the map zoomed past what the camera said, a pan did not follow the
+     * finger and every marker slid off its street when zooming. Giving the display the system's
+     * density makes the map consistent with itself.
+     *
+     * And the map is laid out that many times LARGER than the car's surface ([scaleUp]) and shrunk
+     * onto it with a view transform, so the map's labels, logo and our markers come out at the
+     * car's own size instead of the phone's.
+     */
+    private val mapDpi: Int
+        get() = android.content.res.Resources.getSystem().displayMetrics.densityDpi
+
+    /** How many display pixels make one car pixel. */
+    private fun scaleUp(surfaceContainer: SurfaceContainer): Float =
+        (mapDpi.toFloat() / surfaceContainer.dpi.coerceAtLeast(1)).coerceAtLeast(1f)
+
+    /** [scaleUp] of the live surface: the map padding is given in display pixels. */
+    private var scale: Float = 1f
+
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
         tearDown()
         val surface = surfaceContainer.surface ?: return
@@ -90,12 +115,15 @@ public class CarMapSurface(
                     VIRTUAL_DISPLAY_NAME,
                     surfaceContainer.width,
                     surfaceContainer.height,
-                    surfaceContainer.dpi,
+                    mapDpi,
                     surface,
                     0,
                 ) ?: return
 
+        // Gestures, padding and the camera maths stay in CAR pixels at the car's density: the display
+        // is the same picture, drawn [scaleUp] times larger and shrunk back onto the car's surface.
         density = surfaceContainer.dpi / DisplayMetrics.DENSITY_DEFAULT.toFloat()
+        scale = scaleUp(surfaceContainer)
         anchorX = surfaceContainer.width / 2f
         anchorY = surfaceContainer.height / 2f
         state.isDarkMode = carContext.isDarkMode
@@ -108,7 +136,22 @@ public class CarMapSurface(
                 owner.install(this)
                 setContent { content(state) }
             }
-        presentation.setContentView(composeView)
+        // The map is laid out [scale] times larger than the surface and shrunk back onto it by a view
+        // transform — the host does not scale the display, it crops it.
+        composeView.pivotX = 0f
+        composeView.pivotY = 0f
+        composeView.scaleX = 1f / scale
+        composeView.scaleY = 1f / scale
+        val frame = android.widget.FrameLayout(presentation.context).apply {
+            addView(
+                composeView,
+                android.widget.FrameLayout.LayoutParams(
+                    (surfaceContainer.width * scale).roundToInt(),
+                    (surfaceContainer.height * scale).roundToInt(),
+                ),
+            )
+        }
+        presentation.setContentView(frame)
         presentation.show()
 
         host = Host(display, presentation, composeView, owner, surfaceContainer.width, surfaceContainer.height)
@@ -121,10 +164,10 @@ public class CarMapSurface(
         anchorY = visibleArea.exactCenterY()
         state.contentPadding =
             MapContentPadding(
-                top = visibleArea.top.toFloat(),
-                bottom = (current.height - visibleArea.bottom).toFloat(),
-                start = visibleArea.left.toFloat(),
-                end = (current.width - visibleArea.right).toFloat(),
+                top = visibleArea.top * scale,
+                bottom = (current.height - visibleArea.bottom) * scale,
+                start = visibleArea.left * scale,
+                end = (current.width - visibleArea.right) * scale,
             )
     }
 
@@ -138,8 +181,8 @@ public class CarMapSurface(
     }
 
     override fun onFling(velocityX: Float, velocityY: Float) {
-        // One jump, not an inertial slide: animated content is not allowed while driving (SA-1).
-        onScroll(-velocityX * FLING_TRAVEL_SECONDS, -velocityY * FLING_TRAVEL_SECONDS)
+        // Ignored: the scrolls already took the map where the finger went, and a jump on release is
+        // what made a pan overshoot it (an inertial slide is not allowed while driving, SA-1).
     }
 
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
@@ -148,8 +191,23 @@ public class CarMapSurface(
     }
 
     override fun onClick(x: Float, y: Float) {
+        // The tap goes INTO the map, so Google Maps hit-tests its own markers where it drew them —
+        // `Map(onMarkerClick = …)` fires exactly as on a phone. Working out which marker is under the
+        // finger from the camera is a second projection that drifts from the drawn one (measured
+        // ~90 m off on the DHU). The frame maps car pixels through the view's down-scale itself.
+        host?.let { tapInto(it.composeView.parent as? android.view.View ?: it.composeView, x, y) }
         val callback = onMapClick ?: return
         CarMapCamera.coordinatesAt(state.cameraPosition, x, y, anchorX, anchorY, density)?.let(callback)
+    }
+
+    private fun tapInto(view: android.view.View, x: Float, y: Float) {
+        val at = android.os.SystemClock.uptimeMillis()
+        listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).forEach { action ->
+            val event = android.view.MotionEvent.obtain(at, at, action, x, y, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
     }
 
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
@@ -177,6 +235,5 @@ public class CarMapSurface(
 
     private companion object {
         const val VIRTUAL_DISPLAY_NAME = "kmp-maps-car"
-        const val FLING_TRAVEL_SECONDS = 0.2f
     }
 }
