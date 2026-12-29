@@ -32,7 +32,9 @@ import com.google.maps.android.compose.MapEffect
 import com.google.maps.android.compose.MapsComposeExperimentalApi
 import kotlinx.coroutines.flow.collectLatest
 import com.google.maps.android.compose.Marker
+import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.RoundCap
 import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.Polygon
 import com.google.maps.android.compose.Polyline
@@ -430,6 +432,10 @@ public actual fun Map(
                     points = polyline.coordinates.map(Coordinates::toGoogleMapsLatLng),
                     color = Color(polyline.lineColor?.toArgb() ?: android.graphics.Color.BLACK),
                     width = polyline.width,
+                    // MapKit already rounds its lines; Google Maps cuts them square unless told.
+                    jointType = JointType.ROUND,
+                    startCap = RoundCap(),
+                    endCap = RoundCap(),
                     clickable = true,
                     onClick = {
                         if (onPolylineClick != null) {
