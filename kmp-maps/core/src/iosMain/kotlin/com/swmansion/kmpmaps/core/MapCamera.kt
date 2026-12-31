@@ -8,6 +8,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
 import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.MapKit.MKCoordinateForMapPoint
@@ -48,6 +49,14 @@ internal class KmpMKMapView : MKMapView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) 
      */
     private var pendingCamera: CameraPosition? = null
 
+    init {
+        // MapKit centres the camera on the area INSIDE the layout margins, and by default those
+        // include the safe area: a full-screen map under the status bar was centred ~30 pt below
+        // the middle of the view, while a caller drawing a pin over the map draws it in the middle.
+        // Without the safe area the margins are symmetric and both centres are the same point.
+        insetsLayoutMarginsFromSafeArea = false
+    }
+
     override fun layoutSubviews() {
         super.layoutSubviews()
         val pending = pendingCamera ?: return
@@ -60,11 +69,29 @@ internal class KmpMKMapView : MKMapView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) 
     fun hasSize(): Boolean =
         bounds.useContents { size.width > 0.0 && size.height > 0.0 }
 
+    /** False until a real camera has been applied to a view with a size: nothing to report yet. */
+    fun hasSettledCamera(): Boolean = hasSize() && pendingCamera == null
+
     /** The current camera, with an exact Web Mercator zoom and the visible geographic bounds. */
     fun currentCamera(): CameraPosition {
         val fromRegion = region.toCameraPosition()
         val zoom = exactZoom() ?: return fromRegion
-        return fromRegion.copy(zoom = zoom)
+        return fromRegion.copy(coordinates = centre(), zoom = zoom)
+    }
+
+    /**
+     * The coordinate under the middle of the area the camera is centred on, asked of the projection
+     * itself instead of read from `region`, whose centre is MapKit's idea of the framed area.
+     */
+    private fun centre(): Coordinates {
+        val (width, height) = bounds.useContents { size.width to size.height }
+        val point =
+            layoutMargins.useContents {
+                CGPointMake((left + width - right) / 2.0, (top + height - bottom) / 2.0)
+            }
+        return convertPoint(point, toCoordinateFromView = this).useContents {
+            Coordinates(latitude, longitude)
+        }
     }
 
     /** Moves to [position] without animation. Bounds, when given, win over centre + zoom. */

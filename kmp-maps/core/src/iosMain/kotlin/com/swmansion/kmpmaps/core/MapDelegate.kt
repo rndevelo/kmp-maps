@@ -26,6 +26,7 @@ import platform.MapKit.MKPolygonRenderer
 import platform.MapKit.MKPolyline
 import platform.MapKit.MKPolylineRenderer
 import platform.MapKit.MKUserLocation
+import platform.UIKit.UIView
 import platform.UIKit.UIColor
 import platform.UIKit.UIGestureRecognizerStateBegan
 import platform.UIKit.UIImage
@@ -46,6 +47,8 @@ internal class MapDelegate(
     private val polygonStyles: MutableMap<MKPolygon, Polygon>,
     private val polylineStyles: MutableMap<MKPolyline, Polyline>,
     private val markerMapping: MutableMap<MKAnnotationProtocol, Marker>,
+    private val liveMapping: Map<MKAnnotationProtocol, Marker>,
+    private val liveRotation: (MKAnnotationProtocol) -> Float?,
     private var onMarkerClick: ((Marker) -> Unit)?,
     private var onCircleClick: ((Circle) -> Unit)?,
     private var onPolygonClick: ((Polygon) -> Unit)?,
@@ -173,6 +176,10 @@ internal class MapDelegate(
             is MKPointAnnotation ->
                 markerMapping[annotation]?.let { marker -> onMarkerClick?.invoke(marker) }
         }
+        // MapKit reports a SELECTION, not a tap: left selected, the same marker never answers again.
+        if (annotation !is MKClusterAnnotation) {
+            mapView.deselectAnnotation(annotation, animated = false)
+        }
     }
 
     /**
@@ -182,11 +189,25 @@ internal class MapDelegate(
      * @param regionDidChangeAnimated Whether the change was animated
      */
     override fun mapView(mapView: MKMapView, regionDidChangeAnimated: Boolean) {
+        reportCamera()
+    }
+
+    /**
+     * Every frame of a pan, a fling or a pinch. `regionDidChange` alone speaks once the map has
+     * stopped, so a caller reading the centre while the map glided got the PREVIOUS place, and
+     * never knew the camera was moving.
+     */
+    override fun mapViewDidChangeVisibleRegion(mapView: MKMapView) {
+        reportCamera()
+    }
+
+    /** Hands the caller the camera as it is now. */
+    fun reportCamera() {
+        val view = mapView as? KmpMKMapView
+        if (view != null && !view.hasSettledCamera()) return
         // Exact Web Mercator zoom (see [KmpMKMapView]): what the caller sends back must land
         // where it was read, or every echo widens the map.
-        val cameraPosition =
-            (mapView as? KmpMKMapView)?.currentCamera() ?: mapView.region.toCameraPosition()
-        onCameraMove?.invoke(cameraPosition)
+        onCameraMove?.invoke(view?.currentCamera() ?: mapView.region.toCameraPosition())
     }
 
     /**
@@ -200,7 +221,7 @@ internal class MapDelegate(
             is MKUserLocation -> null
             is MKClusterAnnotation -> createClusterView(mapView, viewForAnnotation)
             is MKPointAnnotation -> {
-                val marker = markerMapping[viewForAnnotation]
+                val marker = markerMapping[viewForAnnotation] ?: liveMapping[viewForAnnotation]
                 when {
                     marker?.contentId != null &&
                         customMarkerContent.containsKey(marker.contentId) ->
@@ -222,6 +243,8 @@ internal class MapDelegate(
     fun handleMapTap(gestureRecognizer: UITapGestureRecognizer) {
         val mapView = gestureRecognizer.view as? MKMapView ?: return
         val tapPoint = gestureRecognizer.locationInView(mapView)
+        // A marker wins over the ring it stands in: its own selection already answers this tap.
+        if (isInsideAnnotation(mapView.hitTest(tapPoint, withEvent = null))) return
         val coordinate = mapView.convertPoint(tapPoint, toCoordinateFromView = mapView)
 
         coordinate.useContents {
@@ -281,6 +304,9 @@ internal class MapDelegate(
         }
     }
 
+    private fun isInsideAnnotation(hit: UIView?): Boolean =
+        generateSequence(hit) { it.superview }.any { it is MKAnnotationView }
+
     fun onBitmapReady(id: String, image: UIImage) {
         dispatch_async(dispatch_get_main_queue()) {
             imageCache[id] = image
@@ -288,7 +314,9 @@ internal class MapDelegate(
 
             val annotation = findAnnotationById(id)
             if (annotation != null) {
-                (mapView.viewForAnnotation(annotation) as? CustomMarkers)?.setMarkerImage(image)
+                val marker = markerMapping[annotation] ?: liveMapping[annotation]
+                (mapView.viewForAnnotation(annotation) as? CustomMarkers)
+                    ?.setMarkerImage(image, marker?.androidMarkerOptions?.anchor)
             }
         }
     }
@@ -307,7 +335,8 @@ internal class MapDelegate(
     }
 
     private fun findAnnotationById(id: String): MKAnnotationProtocol? {
-        val markerAnn = markerMapping.entries.find { it.value.getId() == id }?.key
+        val markerAnn =
+            (markerMapping.entries + liveMapping.entries).find { it.value.imageKey() == id }?.key
         if (markerAnn != null) return markerAnn
 
         return mapView.annotations.filterIsInstance<MKClusterAnnotation>().find { clusterAnn ->
@@ -368,7 +397,8 @@ internal class MapDelegate(
         view.annotation = annotation
         view.clusteringIdentifier =
             if (clusterSettings.enabled) "kmp_marker_cluster_group" else null
-        view.setMarkerImage(imageCache[marker.getId()])
+        view.setMarkerImage(imageCache[marker.imageKey()], marker.androidMarkerOptions.anchor)
+        view.setRotationDegrees(liveRotation(annotation) ?: marker.androidMarkerOptions.rotation ?: 0f)
 
         return view
     }

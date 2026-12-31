@@ -195,32 +195,59 @@ internal fun CValue<MKCoordinateRegion>.toCameraPosition() = useContents {
 private fun wrapLng(lng: Double): Double = ((lng + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
 
 /**
- * Updates Apple Maps markers by removing existing annotations and adding new ones.
+ * Brings the annotations on the map to [markers], touching only the ones that changed.
+ *
+ * It used to remove EVERY annotation and add them all again on each change, which blinked the whole
+ * map and also took the live markers, that are nobody's to remove from here. A marker with a stable
+ * id that only moved is repositioned in place, as on Android.
  *
  * @param markers List of MapMarker objects to display
  * @return MutableMap mapping MKAnnotationProtocol to MapMarker for click handling
  */
 @OptIn(ExperimentalForeignApi::class)
 internal fun MKMapView.updateAppleMapsMarkers(
-    markers: List<Marker>
-): MutableMap<MKAnnotationProtocol, Marker> {
-    removeAnnotations(this.annotations)
-    val markerMapping = mutableMapOf<MKAnnotationProtocol, Marker>()
+    markers: List<Marker>,
+    markerMapping: MutableMap<MKAnnotationProtocol, Marker>,
+) {
+    val onMap = markerMapping.entries.groupBy({ it.value.imageKey() }, { it.key })
+    val reusable = onMap.mapValues { (_, annotations) -> ArrayDeque(annotations) }
+    val next = mutableMapOf<MKAnnotationProtocol, Marker>()
+    val added = mutableListOf<MKAnnotationProtocol>()
 
     markers.forEach { marker ->
-        val mkAnnotation =
-            MKPointAnnotation().apply {
-                marker.coordinates.let { coords ->
-                    setCoordinate(CLLocationCoordinate2DMake(coords.latitude, coords.longitude))
+        val location =
+            CLLocationCoordinate2DMake(marker.coordinates.latitude, marker.coordinates.longitude)
+        val existing = reusable[marker.imageKey()]?.removeFirstOrNull() as? MKPointAnnotation
+        if (existing != null) {
+            val previous = markerMapping[existing]
+            if (previous?.coordinates != marker.coordinates) existing.setCoordinate(location)
+            if (previous?.title != marker.title) existing.setTitle(marker.title)
+            next[existing] = marker
+        } else {
+            val annotation =
+                MKPointAnnotation().apply {
+                    setCoordinate(location)
+                    setTintColor(marker.iosMarkerOptions?.tintColor?.toAppleMapsColor())
+                    setTitle(marker.title)
                 }
-                setTintColor(marker.iosMarkerOptions?.tintColor?.toAppleMapsColor())
-                setTitle(marker.title)
-            }
-        markerMapping[mkAnnotation] = marker
-        addAnnotation(mkAnnotation)
+            next[annotation] = marker
+            added += annotation
+        }
     }
-    return markerMapping
+
+    removeAnnotations(reusable.values.flatten())
+    // Before adding: the delegate resolves each new annotation's drawing through this map.
+    markerMapping.clear()
+    markerMapping.putAll(next)
+    addAnnotations(added)
 }
+
+/**
+ * What a marker's drawing is cached under. The id alone is not enough: a marker keeps its id while
+ * its content changes (a cluster that gains a member), and it would keep the old picture.
+ */
+internal fun Marker.imageKey(): String =
+    "${getId()}#$contentId#${iosMarkerOptions?.tintColor}"
 
 /**
  * Converts geographic coordinates to screen point on MKMapView.

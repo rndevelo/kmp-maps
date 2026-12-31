@@ -31,6 +31,9 @@ import platform.MapKit.MKPolyline
 import platform.UIKit.UIEdgeInsetsMake
 import platform.UIKit.UILongPressGestureRecognizer
 import platform.UIKit.UITapGestureRecognizer
+import platform.UIKit.UIView
+import platform.UIKit.UIViewAnimationOptionBeginFromCurrentState
+import platform.UIKit.UIViewAnimationOptionCurveLinear
 
 /** iOS implementation of the Map composable using Apple Maps. */
 @OptIn(ExperimentalForeignApi::class)
@@ -90,6 +93,12 @@ public actual fun Map(
         mutableMapOf<MKPointAnnotation, AppleMapsGeoJsonPointStyle>()
     }
 
+    // Live markers are drawn like any other: same content lookup, same snapshot, their own picture.
+    val liveAnnotationMap = remember { mutableMapOf<String, MKPointAnnotation>() }
+    val liveMapping = remember { mutableMapOf<MKAnnotationProtocol, Marker>() }
+    val liveRotations = remember { mutableMapOf<MKAnnotationProtocol, Float>() }
+    val liveDrawings = remember(liveMarkers) { liveMarkers.map { it.toMarker() } }
+
     val lastCameraPosition = remember { mutableStateOf(cameraPosition) }
 
     // A finger on the map owns the camera. Read on the main thread by the camera effect below.
@@ -99,6 +108,8 @@ public actual fun Map(
         MapTouchObserver { down ->
             userTouching.value = down
             currentOnMapTouch?.invoke(down)
+            // The caller ignores the camera while the finger owns it; tell it where that left us.
+            if (!down) mapDelegate?.reportCamera()
         }
     }
 
@@ -181,30 +192,56 @@ public actual fun Map(
         geoJsonExtractedMarkers = result.second
     }
 
-    val liveAnnotationMap = remember { mutableMapOf<String, MKPointAnnotation>() }
-
     LaunchedEffect(liveMarkers, mapView) {
         val view = mapView ?: return@LaunchedEffect
 
-        liveMarkers.forEach { live ->
+        liveMarkers.forEachIndexed { index, live ->
+            val drawing = liveDrawings[index]
+            // Another picture is another annotation: MapKit asks for the view only when it is added.
+            liveAnnotationMap[live.id]
+                ?.takeIf { liveMapping[it]?.imageKey() != drawing.imageKey() }
+                ?.let { stale ->
+                    liveAnnotationMap.remove(live.id)
+                    liveMapping.remove(stale)
+                    liveRotations.remove(stale)
+                    view.removeAnnotation(stale)
+                }
             val annotation = liveAnnotationMap.getOrPut(live.id) {
                 MKPointAnnotation().also { ann ->
+                    liveMapping[ann] = drawing
+                    liveRotations[ann] = live.rotation.value
                     ann.setCoordinate(
                         CLLocationCoordinate2DMake(
                             live.position.value.latitude,
                             live.position.value.longitude,
                         )
                     )
-                    ann.setTitle(live.id)
                     view.addAnnotation(ann)
                 }
             }
 
             launch {
                 snapshotFlow { live.position.value }.collect { coords ->
-                    annotation.setCoordinate(
-                        CLLocationCoordinate2DMake(coords.latitude, coords.longitude)
+                    UIView.animateWithDuration(
+                        duration = LIVE_MARKER_GLIDE_SECONDS,
+                        delay = 0.0,
+                        options =
+                            UIViewAnimationOptionCurveLinear or
+                                UIViewAnimationOptionBeginFromCurrentState,
+                        animations = {
+                            annotation.setCoordinate(
+                                CLLocationCoordinate2DMake(coords.latitude, coords.longitude)
+                            )
+                        },
+                        completion = null,
                     )
+                }
+            }
+            launch {
+                snapshotFlow { live.rotation.value }.collect { degrees ->
+                    liveRotations[annotation] = degrees
+                    (view.viewForAnnotation(annotation) as? CustomMarkers)
+                        ?.setRotationDegrees(degrees)
                 }
             }
         }
@@ -212,18 +249,21 @@ public actual fun Map(
         val activeLiveIds = liveMarkers.map { it.id }.toSet()
         val toRemove = liveAnnotationMap.keys.filter { it !in activeLiveIds }
         toRemove.forEach { id ->
-            liveAnnotationMap.remove(id)?.let { view.removeAnnotation(it) }
+            liveAnnotationMap.remove(id)?.let {
+                liveMapping.remove(it)
+                liveRotations.remove(it)
+                view.removeAnnotation(it)
+            }
         }
     }
 
-    LaunchedEffect(allMarkers, circles, polygons, polylines, mapDelegate) {
+    LaunchedEffect(allMarkers, liveDrawings, circles, polygons, polylines, mapDelegate) {
         val view = mapView ?: return@LaunchedEffect
 
-        val activeIds = allMarkers.map { it.getId() }.toSet()
+        val activeIds = (allMarkers + liveDrawings).map { it.imageKey() }.toSet()
         mapDelegate?.pruneCache(activeIds)
 
-        markerMapping.clear()
-        markerMapping.putAll(view.updateAppleMapsMarkers(allMarkers))
+        view.updateAppleMapsMarkers(allMarkers, markerMapping)
         view.updateAppleMapsCircles(circles, circleStyles)
         view.updateAppleMapsPolygons(polygons, polygonStyles)
         view.updateAppleMapsPolylines(polylines, polylineStyles)
@@ -243,6 +283,8 @@ public actual fun Map(
                     polygonStyles = polygonStyles,
                     polylineStyles = polylineStyles,
                     markerMapping = markerMapping,
+                    liveMapping = liveMapping,
+                    liveRotation = { liveRotations[it] },
                     onMarkerClick = onMarkerClick,
                     onCircleClick = onCircleClick,
                     onPolygonClick = onPolygonClick,
@@ -292,15 +334,15 @@ public actual fun Map(
             ),
     )
     Box(modifier = Modifier.alpha(0f)) {
-        allMarkers.forEach { marker ->
+        (allMarkers + liveDrawings).forEach { marker ->
             val content = customMarkerContent[marker.contentId]
-            if (content != null && mapDelegate?.getCachedImage(marker.getId()) == null) {
+            if (content != null && mapDelegate?.getCachedImage(marker.imageKey()) == null) {
                 key(marker.getId(), marker.contentId) {
                     MarkerSnapshotter(
                         content = { content(marker) },
                         onSnapshotReady = { bitmap ->
                             val uiImage = bitmap.toUIImage()
-                            if (uiImage != null) mapDelegate?.onBitmapReady(marker.getId(), uiImage)
+                            if (uiImage != null) mapDelegate?.onBitmapReady(marker.imageKey(), uiImage)
                         },
                     )
                 }
@@ -323,3 +365,16 @@ public actual fun Map(
 
     LaunchedEffect(mapView) { mapView?.let { mkMapView -> onMapLoaded?.invoke() } }
 }
+
+/** A live marker as the drawing pipeline sees it; where it is comes from its own [LiveMarker.position]. */
+private fun LiveMarker.toMarker(): Marker =
+    Marker(
+        coordinates = Coordinates(0.0, 0.0),
+        title = null,
+        androidMarkerOptions = androidMarkerOptions,
+        contentId = contentId,
+        id = id,
+    )
+
+/** How long a live marker takes to reach each new position. Same as `MARKER_GLIDE_MS` on Android. */
+private const val LIVE_MARKER_GLIDE_SECONDS = 1.0
